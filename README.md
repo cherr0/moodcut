@@ -1,123 +1,181 @@
-# moodcut
+<h1 align="center">moodcut</h1>
 
-캐릭터 그림 한 장을 넣으면 그 캐릭터의 감정 표현 여러 장이 투명 PNG로 나옵니다. Claude Code와 Codex에서 말로 시켜 씁니다.
+<p align="center">
+  <strong>English</strong> &middot; <a href="README.ko.md">한국어</a>
+</p>
 
-![참조 한 장이 이미지 요청 한 번을 거쳐 투명 PNG 아홉 장이 되는 흐름](docs/assets/demo.gif)
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-black?style=flat" alt="MIT license">
+  <img src="https://img.shields.io/badge/python-3.9%2B-black?style=flat" alt="Python 3.9 or newer">
+  <img src="https://img.shields.io/badge/Claude%20Code%20%C2%B7%20Codex-agent%20skill-black?style=flat" alt="Agent skill for Claude Code and Codex">
+  <a href="https://github.com/cherr0/moodcut/actions/workflows/test.yml"><img src="https://github.com/cherr0/moodcut/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+</p>
 
-위 GIF에 나오는 캐릭터와 감정 아홉 장은 moodcut이 실제로 만든 것입니다. 이미지 요청 1번, 68초가 걸렸습니다.
+<p align="center">
+  <strong>moodcut</strong> turns one drawing of your character into a set of emotion expressions,
+  saved as transparent PNGs. It asks the image model for <em>one sheet</em> with every expression on it,
+  then cuts the sheet apart. Nine emotions cost one image request.
+</p>
 
-## 왜 요청이 적게 드나
+<img src="docs/assets/demo.gif" width="100%" alt="One reference drawing goes through a single image request, comes back as one sheet of nine drawings, and is cut into nine transparent PNGs">
 
-감정마다 이미지를 한 번씩 요청하지 않습니다. 감정 여러 개를 한 장의 시트에 격자로 그리게 하고, 받은 시트를 칸별로 잘라 냅니다.
+<p align="center">
+  <sub>The character and all nine expressions above were made by moodcut: one image request, 68 seconds.</sub>
+</p>
 
-<img src="docs/assets/sheet.jpg" width="420" alt="3×3 격자에 감정 아홉 개가 그려진 시트 한 장">
+## Why one request
 
-이 시트 한 장이 요청 한 번입니다.
+Asking for nine emotions one at a time costs nine image requests. moodcut asks for a grid instead and does the cutting itself.
 
-| 감정 수 | 격자 | 요청 수 |
+<img src="docs/assets/sheet.jpg" width="420" alt="One sheet with nine drawings of the same character in a three by three grid">
+
+| Emotions | Grid | Image requests |
 |---|---|---|
 | 9 | 3×3 | 1 |
-| 12 | 3×3 | 2 (9개 + 3개) |
+| 12 | 3×3 | 2 (9 + 3) |
 | 12 | 4×3 | 1 |
 
-다시 뽑을 때도 떨어진 감정만 모아 작은 시트 한 장으로 요청합니다. 생성 전에는 요청 수와 비용이 나가는 곳을 보여 주고 승인을 받습니다. 승인한 뒤 설정을 바꾸면 요청을 보내지 않고 멈춥니다. 무료로 승인한 요청이 유료로 나가지 않게 하려는 것입니다.
+Retries work the same way: only the rejected emotions go onto one small sheet. And when the cutting itself went wrong, `split` re-cuts a sheet you already paid for, with no new request at all.
 
-## 설치
+Before anything is sent, moodcut shows you the request count and where the cost lands, and waits for your approval. Change a setting after approving and it refuses to send, so a run you approved as free never goes out as paid.
 
-```
+## Install
+
+```bash
 git clone https://github.com/cherr0/moodcut && cd moodcut
 ./install.sh
 ```
 
-Claude Code(`~/.claude/skills/moodcut`)와 Codex(`~/.agents/skills/moodcut`)에 함께 복사합니다. 한쪽만 하려면 `--claude` 또는 `--codex`, 복사 대신 링크를 걸려면 `--link`를 붙입니다. 이미 있으면 덮어쓰기 전에 묻고, `--yes`면 묻지 않습니다.
+This copies the skill to both Claude Code (`~/.claude/skills/moodcut`) and Codex (`~/.agents/skills/moodcut`).
 
-필요한 것은 Python 3.9 이상, Pillow, numpy입니다.
+<details>
+<summary>One agent only, or a symlink instead of a copy</summary>
 
+```bash
+./install.sh --claude          # Claude Code only
+./install.sh --codex           # Codex only
+./install.sh --link            # symlink to this clone, so git pull updates the skill
+./install.sh --yes             # overwrite without asking
 ```
+
+</details>
+
+Requirements: Python 3.9 or newer, Pillow, numpy.
+
+```bash
 python3 -m pip install pillow numpy
 ```
 
-## 30초 사용법
+## Connections
 
-<img src="skills/moodcut/sample/test-character.png" width="150" align="right" alt="테스트 캐릭터 Pip">
+Nothing is generated without a connection. If none is set up, moodcut stops and tells you how to connect rather than failing halfway.
 
-1. Claude Code나 Codex에서 말합니다: `moodcut으로 테스트 캐릭터 감정 시트 뽑아줘`
-2. 에이전트가 연결을 묻습니다. 처음이면 비용 없는 시험(mock)으로 흐름을 먼저 봐도 됩니다.
-3. 요청 수를 확인하고 승인합니다.
-4. `out/` 폴더의 투명 PNG와 `review/preview.png` 모음을 받습니다.
+| Connection | Setup | Where the cost lands | Status |
+|---|---|---|---|
+| **ChatGPT subscription** | Install the Codex CLI, then `codex login` with your ChatGPT account | Your account's image generation limit | Measured 2026-11-28: nine emotions, 1199×1312 transparent PNG, one request, 68 s, 9/9 passed |
+| **OpenAI credit** | `OPENAI_API_KEY` | Billed per request | Implemented, never called for real |
+| **Gemini credit** | `GEMINI_API_KEY` and a model name | Billed per request | Implemented, never called for real |
+| **mock** | none | nothing | A fake sheet, for walking through the flow for free |
 
-내 캐릭터로 할 때는 그림 파일을 주고 "이 캐릭터로 감정 9개 뽑아줘"라고 하면, 에이전트가 빈 설정(이름, 지킬 특징, 연결)을 한 번에 묻습니다. 오른쪽 테스트 캐릭터 Pip은 코드로 그린 시험용이라 권리 걱정 없이 써 볼 수 있습니다.
+moodcut never falls back from one connection to another. If the subscription path is blocked, switching to credit would spend your money, so it stops instead. Image generation is not available on the free ChatGPT plan. Details in [`skills/moodcut/guide/connect.md`](skills/moodcut/guide/connect.md).
 
-명령으로 직접 돌릴 수도 있습니다.
+## How it works
 
-```
+1. **Set up a work folder.** `setup` writes a `character.json` with blank fields. The agent asks you for the name, the features worth keeping, and the connection, all in one go.
+2. **Plan.** `plan` divides your emotions into sheets and reports the request count and the billing. Nothing is sent yet.
+3. **Approve and generate.** `make --approve N` sends exactly the sheets you approved, one at a time, cutting and checking each as it arrives.
+4. **Check.** Automatic checks catch transparency, grid and crop problems. Whether the character still looks like itself, and whether the emotion reads, is judged by the agent looking at the contact sheet.
+5. **Recover.** `split` re-cuts a sheet you already have, for free. `retry` collects only the rejected emotions onto one small sheet and asks for approval again.
+
+## The commands
+
+Every command takes the work folder as its first argument and prints one JSON object.
+
+```bash
 M=~/.claude/skills/moodcut/scripts/moodcut.py
 python3 $M setup ./work --sample
 python3 $M set ./work connection '"mock"'
-python3 $M plan ./work              # 요청 수 확인
-python3 $M make ./work --approve 1  # 승인한 수만큼 생성
+python3 $M plan ./work               # request count and billing
+python3 $M make ./work --approve 1   # sends exactly what you approved
 python3 $M preview ./work
 ```
 
-이렇게 나옵니다. 기본 프리셋 `basic-9`의 결과입니다.
+| Command | What it does |
+|---|---|
+| `connect` | Reports which connections are usable, and how to fix the one you chose |
+| `setup` | Creates the work folder and lists the blank fields |
+| `set` | Changes one setting; the value is JSON |
+| `plan` | Divides emotions into sheets, reports requests and billing |
+| `make` | Sends the approved sheets, then cuts and checks them |
+| `split` | Re-cuts sheets you already have. No image request |
+| `fail` | Records your own verdict on an emotion |
+| `retry` | Plans one small sheet from the rejected emotions |
+| `single` | One emotion on its own, at full canvas size |
+| `preview` | Builds a contact sheet of everything that passed |
+| `status` | Per-emotion state and the requests used so far |
+| `cleanup` | Finds the Codex session logs this folder created; deletes them only with `--yes` |
 
-![평온, 기쁨, 슬픔, 화남, 놀람, 당황, 생각 중, 지침, 뿌듯 아홉 장](docs/assets/hero.jpg)
+In an agent, you don't type any of this. You say *"use moodcut to make an emotion set for this character"* and answer the questions.
 
-## 구도
+## Framing
 
-표정과 자세만 시키면 결과가 모두 정면 전신으로 나옵니다. 실제로 그랬습니다. 그래서 감정마다 카메라 각도와 거리, 크롭을 함께 지시합니다.
+Describe only the face and the pose and every drawing comes back as the same front-facing full body. That is what happened the first time this was measured.
 
-![측면, 3/4 돌아선, 상반신 컷, 위에서, 아래에서 본 다섯 컷](docs/assets/framing.jpg)
+![Five cuts of the same character: side view, three-quarter turned away, bust crop, from above, from below](docs/assets/framing.jpg)
 
-전부 같은 크기와 각도로 맞추고 싶으면 `framing`을 `uniform`으로 바꿉니다. 메신저 스티커처럼 통일감이 필요할 때 씁니다.
+So each emotion carries a camera as well: the angle, the distance and the crop. A set mixes front, low angle, high angle, profile, three-quarter and cropped busts. Set `framing` to `uniform` for the opposite: every drawing at the same size and angle, the way a messenger sticker pack needs.
 
-구도를 시킬 때 `features`가 발목을 잡습니다. 특징을 "모든 그림에서 똑같이"라고 못 박으면 눈이 하나만 보이는 측면을 그릴 수 없습니다. moodcut은 "각도에 따라 짧아 보이거나 가려져도 된다"고 풀어 주고, 측면에서는 눈 하나와 입이 얼굴 가장자리에 오도록 따로 시킵니다.
+One trap is worth knowing about. If your `features` say the character must look *exactly the same in every drawing*, the model cannot draw a profile, because a profile shows one eye instead of two. moodcut loosens that line and tells the model what a face does off-axis.
 
-## 연결
-
-이미지는 연결이 있어야 만들어집니다. 연결이 없으면 moodcut이 생성하지 않고 연결 방법을 안내합니다.
-
-| 연결 | 준비 | 비용이 나가는 곳 | 상태 |
-|---|---|---|---|
-| GPT 구독 | Codex CLI 설치 후 ChatGPT 계정으로 `codex login` | ChatGPT 계정의 이미지 생성 한도 | 실측(2026-11-28): 감정 9개, 1199×1312 투명 PNG, 요청 1번 68초, 9칸 모두 통과 |
-| OpenAI 크레딧 | `OPENAI_API_KEY` | OpenAI 요금(요청마다) | 코드만 있음, 실제 호출 시험 안 함 |
-| Gemini 크레딧 | `GEMINI_API_KEY`와 모델 이름 | Google 요금(요청마다) | 코드만 있음, 실제 호출 시험 안 함 |
-| 시험(mock) | 없음 | 없음 | 흐름 확인용 가짜 시트 |
-
-고른 연결이 실패해도 다른 연결로 넘어가지 않습니다. 구독이 막혔다고 크레딧으로 넘어가면 돈이 나가기 때문입니다. ChatGPT 무료 플랜은 이미지 생성을 쓸 수 없습니다. 자세한 설정은 [`skills/moodcut/guide/connect.md`](skills/moodcut/guide/connect.md)에 있습니다.
-
-## 결과 폴더
+## What you get
 
 ```
 work/
-  character.json   설정
-  sheets/          받은 시트 원본과 보낸 프롬프트
-  out/             감정별 투명 PNG (<감정 id>.png)
-  outlined/        흰 외곽선판 (outline을 켰을 때)
-  review/          모음 미리보기, 떨어뜨린 그림
-  log.jsonl        요청과 결과 기록. 중간에 멈춰도 여기서 이어 갑니다
+  character.json   settings
+  sheets/          the sheets as received, and the prompts that produced them
+  out/             one transparent PNG per emotion
+  outlined/        white-outlined copies, when `outline` is on
+  review/          contact sheet, and anything that was rejected
+  log.jsonl        every request and result; a stopped run resumes from here
 ```
 
-## 자동 검수
+## Checks
 
-시트마다 투명 배경인지, 투명 대신 체크무늬를 그려 넣지 않았는지, 그림 수가 맞는지 봅니다. 칸마다 비었는지, 그림이 둘 이상인지, 잘렸는지, 너무 작은지, 다른 칸과 거의 같은지 봅니다. 그림 수가 어긋난 시트는 감정 이름이 한 칸씩 밀렸을 수 있어 통째로 다시 뽑습니다.
+Each sheet is checked for a real alpha channel, for a checkerboard painted in as fake transparency, and for the number of drawings. Each cell is checked for being empty, holding more than one drawing, being cut off, being too small, and being near-identical to another cell.
 
-캐릭터 특징이 유지됐는지, 감정이 읽히는지는 에이전트가 미리보기를 보고 판정합니다. 기준은 [`skills/moodcut/guide/review.md`](skills/moodcut/guide/review.md)에 있습니다.
+A sheet whose drawing count is wrong fails as a whole, never cell by cell. One missing drawing shifts every emotion name by one cell, and a set labeled with the wrong emotions is worse than no set.
 
-## 한계
+What the checks deliberately do not judge is whether the character survived and whether the emotion reads. The agent looks at the contact sheet for that, against [`skills/moodcut/guide/review.md`](skills/moodcut/guide/review.md). A verdict you give with `fail` is respected: re-cutting will not quietly bring that drawing back.
 
-- 칸 크기는 시트 크기를 칸 수로 나눈 만큼입니다. 크게 쓸 감정 하나는 단독 요청(`single`)으로 뽑습니다.
-- 자르기가 어긋나거나 기준에 아깝게 걸렸을 때는 `split`으로 받아 둔 시트를 다시 자릅니다. 이미지 요청이 나가지 않습니다.
-- 캐릭터가 얼마나 원본과 같게 나오는지는 이미지 모델에 달려 있습니다. 지킬 특징을 구체적으로 적을수록 잘 지켜집니다.
-- 크레딧 연결 두 가지는 실제 호출로 시험하지 않았습니다.
+## Examples
 
-## 권리 안내
+The nine expressions of the preset `basic-9`, drawn from the test character that ships with this repo.
 
-- 본인에게 권리가 있거나 허락받은 캐릭터만 넣어 주세요.
-- 실존 인물은 본인 동의가 있을 때만 다룹니다.
-- 기존 작품의 캐릭터나 화풍을 흉내 내지 않습니다.
-- 생성물의 권리와 상업 이용 가능 여부는 쓰는 이미지 서비스의 약관을 따릅니다.
+![Calm, joy, sadness, anger, surprise, fluster, thinking, tiredness and pride](docs/assets/hero.jpg)
 
-## 라이선스
+<img src="skills/moodcut/sample/test-character.png" width="120" align="right" alt="Pip, the test character">
 
-MIT. [LICENSE](LICENSE)를 보세요.
+The test character, Pip, is drawn by a script in this repo, so you can try the whole flow without worrying about anyone's rights. `setup --sample` sets it up for you.
+
+## FAQ
+
+**How big is each drawing?** As big as the sheet divided by the grid. On the measured run that was roughly 200 to 340 px of content per cell, which is made for screens rather than print. When you need one emotion large, `single` gives it the whole canvas.
+
+**What if the model draws a wrong number of drawings?** The sheet fails as a whole and nothing reaches `out/`. `retry` puts those emotions on a new sheet, up to twice per emotion.
+
+**Can I change the checks after the fact?** Yes, and it costs nothing. `split --min-px <n>` re-cuts the sheets you already have against a different threshold.
+
+**Does it keep my character consistent?** That depends on the image model. The more concrete your `features`, the better it holds. Never pass a generated image back as the reference; moodcut always sends the original.
+
+**Do the credit connections work?** They are implemented against the published request and response shapes, but no real call has been made through either one. The subscription path is the one with measurements behind it.
+
+## Rights
+
+- Use characters you own or have permission to use.
+- A real person's likeness only with that person's consent.
+- No imitating an existing work's character or drawing style.
+- Whether you can sell what comes out is governed by the terms of the image service you connect, not by this repo.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
