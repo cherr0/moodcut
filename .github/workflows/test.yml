@@ -7,12 +7,17 @@ on:
 
 jobs:
   unittest:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # README가 적은 하한과 현행 버전 양쪽에서 돈다
-        python-version: ["3.9", "3.13"]
+        # README가 적은 하한과 현행 버전 양쪽에서 돈다.
+        # 3.9는 ubuntu-latest(26.04)에 없어서 러너를 고정한다.
+        include:
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.13"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
