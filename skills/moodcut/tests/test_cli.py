@@ -143,6 +143,65 @@ class CliTest(unittest.TestCase):
         self.run_cli("make", "--approve", "1", code=6, env=env)
         self.assertEqual(self.run_cli("status")["requests_used"], 0)
 
+    def test_split_reuses_a_received_sheet_for_free(self):
+        self.ready()
+        self.run_cli("plan")
+        self.run_cli("make", "--approve", "1")
+        used = self.run_cli("status")["requests_used"]
+        import shutil
+        shutil.rmtree(self.wd / "out")
+        r = self.run_cli("split")
+        self.assertEqual(len(r["passed"]), 9, r)
+        self.assertEqual(len(list((self.wd / "out").glob("*.png"))), 9)
+        self.assertEqual(self.run_cli("status")["requests_used"], used)  # 요청은 늘지 않는다
+
+    def test_split_can_target_one_sheet_and_change_min_px(self):
+        self.ready()
+        self.run_cli("plan")
+        self.run_cli("make", "--approve", "1")
+        r = self.run_cli("split", "--sheet", "s01", "--min-px", "99999", code=1)
+        self.assertEqual(r["passed"], [])
+        self.assertTrue(all("TOO_SMALL" in v for v in r["failed"].values()), r["failed"])
+
+    def test_failed_cell_does_not_leave_a_stale_output(self):
+        # 떨어진 감정의 옛 파일이 out/에 남으면 통과한 것처럼 보인다
+        self.ready()
+        self.run_cli("plan")
+        self.run_cli("make", "--approve", "1")
+        self.assertEqual(len(list((self.wd / "out").glob("*.png"))), 9)
+        self.run_cli("split", "--min-px", "99999", code=1)
+        self.assertEqual(list((self.wd / "out").glob("*.png")), [])
+        self.assertEqual(len(list((self.wd / "review" / "rejected").glob("*.png"))), 9)
+
+    def test_split_without_any_sheet(self):
+        self.ready()
+        r = self.run_cli("split")
+        self.assertEqual(r["sheets"], [])
+
+    def test_preview_with_nothing_is_not_a_failure(self):
+        self.ready()
+        r = self.run_cli("preview")
+        self.assertEqual(r["count"], 0)
+
+    def test_cleanup_lists_then_deletes_only_own_threads(self):
+        import os
+        home = self.wd / "codexhome"
+        (home / "sessions" / "2026" / "11").mkdir(parents=True)
+        (home / "generated_images" / "mine").mkdir(parents=True)
+        mine = home / "sessions" / "2026" / "11" / "rollout-2026-11-28T00-00-00-mine.jsonl"
+        other = home / "sessions" / "2026" / "11" / "rollout-2026-11-28T00-00-00-other.jsonl"
+        mine.write_text("x"); other.write_text("x")
+        (self.wd / "log.jsonl").open("a").write(
+            '{"ts":"t","kind":"sheet","id":"s01","status":"generated","thread_id":"mine"}\n')
+        env = {**self.env, "CODEX_HOME": str(home)}
+        r = self.run_cli("cleanup", env=env)
+        self.assertEqual(r["deleted"], [])
+        self.assertTrue(mine.exists())
+        self.assertIn(str(mine), " ".join(r["would_delete"]))
+        r = self.run_cli("cleanup", "--yes", env=env)
+        self.assertFalse(mine.exists())
+        self.assertTrue(other.exists())  # 남의 스레드는 건드리지 않는다
+
     def test_missing_setup_exit_2(self):
         self.run_cli("setup", "--sample")
         r = self.run_cli("plan", code=2)

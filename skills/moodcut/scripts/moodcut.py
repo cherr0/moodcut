@@ -2,7 +2,7 @@
 """moodcut: 캐릭터 감정 표현을 시트 단위로 뽑아 칸별 투명 PNG로 자른다.
 
 사용: python3 moodcut.py <하위 명령> <작업 폴더> [인자]
-하위 명령: connect, setup, set, plan, make, fail, retry, single, preview, status
+하위 명령: connect, setup, set, plan, make, split, fail, retry, single, preview, status, cleanup
 출력은 JSON 한 개. 종료 코드: 0 성공, 1 검수 실패 있음, 2 설정 빠짐 · 잘못됨,
 3 연결 안 됨, 4 승인 없음 · 불일치, 6 한도 · 인증 오류로 멈춤
 """
@@ -23,7 +23,8 @@ SAMPLE = SKILL / "sample"
 from PIL import Image  # noqa: E402
 
 from mclib import checks, config, imaging, ledger, plan, preview, prompt, split  # noqa: E402
-from mclib.providers import get_provider  # noqa: E402
+from mclib.providers import get_provider
+from mclib.providers import subscription  # noqa: E402
 
 MAX_ATTEMPTS = 3  # 첫 생성 + 다시 뽑기 2번
 
@@ -197,6 +198,16 @@ def cmd_retry(wd: Path, a) -> int:
     return _plan_output(wd, cfg, sheets, exhausted=exhausted)
 
 
+def _retire(wd: Path, eid: str, tag: str) -> None:
+    """떨어진 감정의 옛 결과를 review/rejected로 옮긴다. out/에는 통과한 것만 남는다."""
+    rej = wd / "review" / "rejected"
+    for folder in ("out", "outlined"):
+        f = wd / folder / f"{eid}.png"
+        if f.exists():
+            rej.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(f), str(rej / f"{eid}-{folder}-{tag}.png"))
+
+
 def _save_cell(wd: Path, cfg: dict, eid: str, img) -> None:
     if cfg.get("fill_enclosed"):
         img = imaging.fill_enclosed(img)
@@ -238,38 +249,49 @@ def run_sheets(wd: Path, cfg: dict, emotions: dict, sheets: list) -> int:
             ledger.append(wd, "sheet", s["id"], "failed", error=r["error"], code=r["code"])
             for eid in s["emotions"]:
                 ledger.append(wd, "emotion", eid, "failed", sheet=s["id"], reasons=[r["code"]], connection=conn)
+                _retire(wd, eid, f"{s['id']}-{ledger.attempts(wd, eid)}")
                 report["failed"][eid] = [r["code"]]
             report["sheets"].append({"id": s["id"], "verdict": "error", "error": r["error"]})
             continue
         ledger.append(wd, "sheet", s["id"], "generated", **r["meta"])
         for eid in s["emotions"]:
             ledger.append(wd, "emotion", eid, "generated", sheet=s["id"], connection=conn)
-        img = Image.open(out)
-        if not provider.transparent:
-            img = imaging.chroma_to_alpha(img, bg)
-        layout = [1] if single else s["layout"]
-        sheet_issues = checks.check_sheet(img, expected=None if single else sum(layout))
-        cells = split.split_sheet(img, layout)
-        cell_issues = checks.check_cells(cells, min_px=checks.min_content_px(img.width, img.height, layout))
-        verdict = checks.sheet_verdict(sheet_issues, cell_issues)
-        ledger.append(wd, "sheet", s["id"], "split", verdict=verdict)
-        report["sheets"].append({"id": s["id"], "verdict": verdict, "issues": sheet_issues})
-        for cell, eid in zip(cells, s["emotions"]):
-            iss = cell_issues[cell["index"]]
-            fails = [i["code"] for i in iss if i["level"] == "fail"]
-            warns = [i["detail"] for i in iss if i["level"] == "warn"]
-            if verdict == "whole":
-                fails = fails or [i["code"] for i in sheet_issues] or ["SHEET_FAILED"]
-            if fails:
-                ledger.append(wd, "emotion", eid, "failed", sheet=s["id"], reasons=fails, connection=conn)
-                report["failed"][eid] = fails
-                continue
-            _save_cell(wd, cfg, eid, cell["image"])
-            ledger.append(wd, "emotion", eid, "passed", sheet=s["id"], warnings=warns, connection=conn)
-            report["passed"].append(eid)
-            if warns:
-                report["warnings"][eid] = warns
+        cut_sheet(wd, cfg, s, out, report, transparent=provider.transparent, bg=bg)
     return emit(report, 1 if report["failed"] else 0)
+
+
+def cut_sheet(wd: Path, cfg: dict, s: dict, path: Path, report: dict,
+              transparent: bool = True, bg=None, min_px=None) -> str:
+    """받은 시트를 잘라 검수하고 통과한 칸을 저장한다. 이미지 요청을 보내지 않는다."""
+    conn = cfg["connection"]
+    img = Image.open(path)
+    if not transparent:
+        img = imaging.chroma_to_alpha(img, imaging.detect_bg_color(img, bg or (0, 255, 0)))
+    layout = [1] if s.get("single") else s["layout"]
+    sheet_issues = checks.check_sheet(img, expected=None if s.get("single") else sum(layout))
+    cells = split.split_sheet(img, layout)
+    limit = min_px if min_px is not None else checks.min_content_px(img.width, img.height, layout)
+    cell_issues = checks.check_cells(cells, min_px=limit)
+    verdict = checks.sheet_verdict(sheet_issues, cell_issues)
+    ledger.append(wd, "sheet", s["id"], "split", verdict=verdict)
+    report["sheets"].append({"id": s["id"], "verdict": verdict, "issues": sheet_issues})
+    for cell, eid in zip(cells, s["emotions"]):
+        iss = cell_issues[cell["index"]]
+        fails = [i["code"] for i in iss if i["level"] == "fail"]
+        warns = [i["detail"] for i in iss if i["level"] == "warn"]
+        if verdict == "whole":
+            fails = fails or [i["code"] for i in sheet_issues] or ["SHEET_FAILED"]
+        if fails:
+            ledger.append(wd, "emotion", eid, "failed", sheet=s["id"], reasons=fails, connection=conn)
+            _retire(wd, eid, f"{s['id']}-{ledger.attempts(wd, eid)}")
+            report["failed"][eid] = fails
+            continue
+        _save_cell(wd, cfg, eid, cell["image"])
+        ledger.append(wd, "emotion", eid, "passed", sheet=s["id"], warnings=warns, connection=conn)
+        report["passed"].append(eid)
+        if warns:
+            report["warnings"][eid] = warns
+    return verdict
 
 
 def _approve(a, expected: int) -> None:
@@ -304,6 +326,64 @@ def cmd_single(wd: Path, a) -> int:
     return run_sheets(wd, cfg, emotions, [sheet])
 
 
+def sheet_info(wd: Path) -> dict:
+    """시트별 정보. layout과 emotions는 planned 줄에만 있으므로 모든 줄에서 모은다."""
+    out = {}
+    for r in ledger.rows(wd):
+        if r.get("kind") != "sheet":
+            continue
+        info = out.setdefault(r["id"], {"id": r["id"], "layout": None, "emotions": [], "single": False})
+        info["status"] = r.get("status")
+        for k in ("layout", "emotions", "single"):
+            if r.get(k) is not None:
+                info[k] = r[k]
+    return out
+
+
+def cmd_split(wd: Path, a) -> int:
+    """이미 받은 시트를 다시 자른다. 검수 기준을 바꿨거나 칸이 어긋났을 때 쓴다. 비용 없음."""
+    cfg, emotions, _ = load_ready(wd)
+    rows = sheet_info(wd)
+    want = set(a.sheet or [])
+    report = {"sheets": [], "passed": [], "failed": {}, "warnings": {}, "skipped": []}
+    for sid, row in rows.items():
+        if want and sid not in want:
+            continue
+        path = wd / "sheets" / f"{sid}.png"
+        if not path.exists() or not row.get("layout") and not row.get("single"):
+            if want:
+                report["skipped"].append({"sheet": sid, "reason": "받아 둔 시트 파일이 없다"})
+            continue
+        s_ = {"id": sid, "layout": row.get("layout"), "emotions": row.get("emotions") or [],
+              "single": row.get("single", False)}
+        if any(eid not in emotions for eid in s_["emotions"]):
+            report["skipped"].append({"sheet": sid, "reason": "감정 목록이 바뀌어 칸과 이름을 맞출 수 없다"})
+            continue
+        cut_sheet(wd, cfg, s_, path, report, min_px=a.min_px)
+    missing = [s_["sheet"] for s_ in report["skipped"]]
+    return emit(report, 1 if report["failed"] or missing else 0)
+
+
+def cmd_cleanup(wd: Path, a) -> int:
+    """이 작업 폴더가 만든 Codex 스레드의 세션 기록만 지운다. 기본은 목록만 보여 준다."""
+    home = subscription.codex_home()
+    ids = {r["thread_id"] for r in ledger.rows(wd)
+           if r.get("kind") == "sheet" and r.get("thread_id")}
+    targets = []
+    for tid in sorted(ids):
+        targets += [p for p in (home / "sessions").rglob(f"*{tid}*") if p.is_file()]
+        d = home / "generated_images" / tid
+        if d.is_dir() and not any(d.iterdir()):
+            targets.append(d)
+    size = sum(p.stat().st_size for p in targets if p.is_file())
+    out = {"threads": sorted(ids), "codex_home": str(home), "bytes": size}
+    if not a.yes:
+        return emit({**out, "deleted": [], "would_delete": [str(p) for p in targets]})
+    for p in targets:
+        p.rmdir() if p.is_dir() else p.unlink()
+    return emit({**out, "deleted": [str(p) for p in targets], "would_delete": []})
+
+
 def cmd_fail(wd: Path, a) -> int:
     try:
         conn = config.load(wd).get("connection")
@@ -313,14 +393,9 @@ def cmd_fail(wd: Path, a) -> int:
     unknown = [e for e in a.ids if e not in known]
     if unknown:
         return emit({"error": "기록에 없는 감정 id", "unknown": unknown}, 2)
-    rej = wd / "review" / "rejected"
     for eid in a.ids:
         ledger.append(wd, "emotion", eid, "failed", reasons=["VISUAL"], note=a.note or "", connection=conn)
-        for folder in ("out", "outlined"):
-            f = wd / folder / f"{eid}.png"
-            if f.exists():
-                rej.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(f), str(rej / f"{eid}-{folder}-{ledger.attempts(wd, eid)}.png"))
+        _retire(wd, eid, f"visual-{ledger.attempts(wd, eid)}")
     return emit({"failed": a.ids})
 
 
@@ -328,7 +403,7 @@ def cmd_preview(wd: Path, a) -> int:
     items = [(eid, wd / "out" / f"{eid}.png") for eid, row in ledger.latest(wd, "emotion").items()
              if row["status"] == "passed" and (wd / "out" / f"{eid}.png").exists()]
     if not items:
-        return emit({"error": "통과한 감정이 없다"}, 1)
+        return emit({"count": 0, "path": None, "message": "통과한 감정이 아직 없다"})
     path = preview.build(items, wd / "review" / "preview.png")
     return emit({"path": str(path.relative_to(wd)), "count": len(items)})
 
@@ -363,6 +438,11 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("ids", nargs="+")
     sp.add_argument("--note", default="")
     add("retry", cmd_retry, "실패한 감정 다시 뽑기 계획")
+    sp = add("split", cmd_split, "받아 둔 시트를 다시 자른다(요청 없음)")
+    sp.add_argument("--sheet", action="append", help="시트 id. 여러 번 쓸 수 있다")
+    sp.add_argument("--min-px", type=int, default=None, help="칸 최소 크기를 직접 정한다")
+    add("cleanup", cmd_cleanup, "이 폴더가 만든 Codex 세션 기록 정리").add_argument(
+        "--yes", action="store_true", help="실제로 지운다. 없으면 목록만 보여 준다")
     sp = add("single", cmd_single, "감정 하나를 단독 요청으로")
     sp.add_argument("emotion")
     sp.add_argument("--approve", type=int, required=True)

@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .. import imaging
 from .base import Provider, http_code, key_guide, read_key, redact, result
 
 URL = "https://api.openai.com/v1/images/edits"
@@ -29,8 +30,9 @@ def build_request(prompt: str, ref: Path, model: str, size: str, transparent: bo
     parts = []
     for k, v in fields.items():
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
-    parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{Path(ref).name}"\r\n'
-                  "Content-Type: image/png\r\n\r\n").encode() + Path(ref).read_bytes() + b"\r\n")
+    # 원본이 JPG여도 실제 PNG로 바꿔 보낸다. 큰 그림은 줄인다
+    parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="reference.png"\r\n'
+                  "Content-Type: image/png\r\n\r\n").encode() + imaging.reference_bytes(ref) + b"\r\n")
     parts.append(f"--{boundary}--\r\n".encode())
     return Request(URL, data=b"".join(parts), method="POST", headers={
         "Authorization": f"Bearer {key}", "Content-Type": f"multipart/form-data; boundary={boundary}"})

@@ -38,6 +38,30 @@ def pick_bg_color(reference: Image.Image) -> tuple:
     return best
 
 
+def detect_bg_color(img: Image.Image, requested: tuple, band: int = 4, agree: float = 0.7) -> tuple:
+    """테두리에서 실제 배경색을 읽는다. 모델이 시킨 색을 그대로 칠하지 않는 일이 잦다.
+    테두리가 한 색으로 모이지 않으면(그림이 가장자리에 닿는 등) 시킨 색을 그대로 쓴다."""
+    a = np.array(img.convert("RGB"))
+    edge = np.concatenate([a[:band].reshape(-1, 3), a[-band:].reshape(-1, 3),
+                           a[:, :band].reshape(-1, 3), a[:, -band:].reshape(-1, 3)])
+    med = np.median(edge, axis=0)
+    near = (np.abs(edge.astype(np.int16) - med).max(axis=1) <= 24).mean()
+    return tuple(int(v) for v in med) if near >= agree else tuple(requested)
+
+
+def reference_bytes(path, max_side: int = 1536) -> bytes:
+    """참조 그림을 실제 PNG 바이트로 만든다. 원본이 JPG여도 보내는 형식과 어긋나지 않고,
+    너무 큰 그림은 줄여 요청 본문이 한도에 걸리지 않게 한다."""
+    import io
+    with Image.open(path) as im:
+        im = im.convert("RGBA")
+        if max(im.size) > max_side:
+            im.thumbnail((max_side, max_side), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
 def chroma_to_alpha(img: Image.Image, rgb: tuple, tol: int = 60) -> Image.Image:
     a = np.array(img.convert("RGBA")).astype(np.float32)
     d = np.sqrt(((a[:, :, :3] - np.array(rgb, dtype=np.float32)) ** 2).sum(axis=2))

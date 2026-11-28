@@ -78,6 +78,21 @@ class CreditTest(unittest.TestCase):
         self.assertEqual(parts[0]["text"], "p")
         self.assertIn("data", parts[1]["inline_data"])
 
+    def test_openai_sends_real_png_for_a_jpg_reference(self):
+        jpg = self.wd / "ref.jpg"
+        Image.new("RGB", (2400, 2400), (10, 20, 30)).save(jpg)
+        req = openai_credit.build_request("p", jpg, "gpt-image-1", "1024x1024", True, "sk-test")
+        self.assertIn(b'filename="reference.png"', req.data)
+        i = req.data.index(b"\x89PNG\r\n\x1a\n")          # 진짜 PNG 바이트가 들어간다
+        self.assertLess(len(req.data), 2_000_000)             # 큰 참조는 줄여 보낸다
+
+    def test_gemini_sends_capped_reference(self):
+        jpg = self.wd / "big.jpg"
+        Image.new("RGB", (3000, 3000), (9, 9, 9)).save(jpg)
+        body = json.loads(gemini_credit.build_request("p", jpg, "m", "g").data)
+        raw = base64.b64decode(body["contents"][0]["parts"][1]["inline_data"]["data"])
+        self.assertEqual(max(Image.open(io.BytesIO(raw)).size), 1536)
+
     def test_check_reports_missing_key_with_guide(self):
         r = providers.get_provider("openai", self.cfg, self.wd).check()
         self.assertFalse(r["ok"])

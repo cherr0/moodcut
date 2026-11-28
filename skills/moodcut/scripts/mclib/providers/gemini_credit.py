@@ -2,24 +2,19 @@
 from __future__ import annotations
 
 import base64
-import io
 import json
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from PIL import Image
-
+from .. import imaging
 from .base import Provider, http_code, key_guide, read_key, redact, result
 
 KEY = "GEMINI_API_KEY"
 
 
 def _png_b64(path: Path) -> str:
-    buf = io.BytesIO()
-    with Image.open(path) as im:
-        im.convert("RGBA").save(buf, "PNG")
-    return base64.b64encode(buf.getvalue()).decode()
+    return base64.b64encode(imaging.reference_bytes(path)).decode()
 
 
 def build_request(prompt: str, ref: Path, model: str, key: str) -> Request:

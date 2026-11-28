@@ -38,6 +38,43 @@ class ImagingTest(unittest.TestCase):
         magenta = Image.new("RGBA", (40, 40), (250, 5, 250, 255))
         self.assertNotEqual(imaging.pick_bg_color(magenta), (255, 0, 255))
 
+    def test_detect_bg_color_uses_border(self):
+        # 모델이 시킨 색과 조금 다르게 칠해도 테두리에서 실제 색을 읽는다
+        im = Image.new("RGB", (120, 120), (40, 220, 60))
+        ImageDraw.Draw(im).ellipse((30, 30, 90, 90), fill=(220, 30, 30))
+        self.assertEqual(imaging.detect_bg_color(im, (0, 255, 0)), (40, 220, 60))
+
+    def test_detect_bg_color_falls_back_when_border_is_busy(self):
+        im = Image.new("RGB", (120, 120), (0, 255, 0))
+        ImageDraw.Draw(im).rectangle((0, 0, 119, 59), fill=(10, 10, 200))  # 테두리 절반이 다른 색
+        self.assertEqual(imaging.detect_bg_color(im, (0, 255, 0)), (0, 255, 0))
+
+    def test_chroma_to_alpha_with_detected_color(self):
+        im = Image.new("RGB", (120, 120), (40, 220, 60))
+        ImageDraw.Draw(im).ellipse((30, 30, 90, 90), fill=(220, 30, 30))
+        out = imaging.chroma_to_alpha(im, imaging.detect_bg_color(im, (0, 255, 0)))
+        self.assertEqual(out.getpixel((2, 2))[3], 0)
+        self.assertEqual(out.getpixel((60, 60)), (220, 30, 30, 255))
+
+    def test_reference_bytes_is_png_and_capped(self):
+        import io, tempfile, os
+        with tempfile.TemporaryDirectory() as t:
+            jpg = os.path.join(t, "ref.jpg")
+            Image.new("RGB", (3000, 2000), (12, 34, 56)).save(jpg)
+            data = imaging.reference_bytes(jpg, max_side=1536)
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        out = Image.open(io.BytesIO(data))
+        self.assertEqual(max(out.size), 1536)
+        self.assertEqual(out.mode, "RGBA")
+
+    def test_reference_bytes_keeps_small_image(self):
+        import io, tempfile, os
+        with tempfile.TemporaryDirectory() as t:
+            png = os.path.join(t, "ref.png")
+            Image.new("RGBA", (200, 100), (0, 0, 0, 0)).save(png)
+            out = Image.open(io.BytesIO(imaging.reference_bytes(png)))
+        self.assertEqual(out.size, (200, 100))
+
     def test_chroma_to_alpha(self):
         im = Image.new("RGB", (100, 100), (0, 255, 0))
         ImageDraw.Draw(im).ellipse((30, 30, 70, 70), fill=(220, 30, 30))
