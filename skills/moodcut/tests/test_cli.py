@@ -173,6 +173,98 @@ class CliTest(unittest.TestCase):
         self.assertEqual(list((self.wd / "out").glob("*.png")), [])
         self.assertEqual(len(list((self.wd / "review" / "rejected").glob("*.png"))), 9)
 
+    def _two(self, *sets):
+        self.ready(("emotions", '[{"id": "a", "name": "a", "face": "f", "pose": "p"}, '
+                                '{"id": "b", "name": "b", "face": "f", "pose": "p"}]'),
+                   ("grid", '"2x2"'), *sets)
+        self.run_cli("plan")
+        self.run_cli("make", "--approve", "1")
+
+    def test_split_respects_a_human_fail(self):
+        self._two()
+        self.run_cli("fail", "a", "--note", "표정이 아니다")
+        r = self.run_cli("split")
+        self.assertNotIn("a", r["passed"])
+        self.assertFalse((self.wd / "out" / "a.png").exists())
+        self.assertEqual(self.run_cli("status")["emotions"]["a"], "failed")
+
+    def test_split_keeps_a_newer_result_from_another_sheet(self):
+        self._two()
+        self.run_cli("fail", "a")
+        self.run_cli("retry")
+        self.run_cli("make", "--approve", "1")          # r1-01이 a를 새로 만든다
+        before = (self.wd / "out" / "a.png").read_bytes()
+        self.run_cli("split", "--sheet", "s01", "--min-px", "99999", code=1)
+        self.assertEqual((self.wd / "out" / "a.png").read_bytes(), before)
+
+    def test_split_keys_an_opaque_sheet_in_an_old_work_folder(self):
+        # 투명 여부를 기록하기 전에 만든 폴더. 파일을 보고 판단해야 통과분을 잃지 않는다
+        self._two()
+        from PIL import Image
+        sh = Image.open(self.wd / "sheets" / "s01.png").convert("RGBA")
+        flat = Image.new("RGBA", sh.size, (0, 255, 0, 255)); flat.alpha_composite(sh)
+        flat.convert("RGB").save(self.wd / "sheets" / "s01.png")
+        log = self.wd / "log.jsonl"
+        log.write_text("\n".join(
+            json.dumps({k: v for k, v in json.loads(line).items() if k not in ("transparent", "bg")},
+                       ensure_ascii=False)
+            for line in log.read_text(encoding="utf-8").splitlines() if line.strip()) + "\n", encoding="utf-8")
+        self.run_cli("split")
+        self.assertEqual(len(list((self.wd / "out").glob("*.png"))), 2)
+
+    def test_split_skips_a_sheet_from_another_connection(self):
+        self._two()
+        self.run_cli("set", "connection", '"openai"')
+        r = self.run_cli("split", code=1)
+        self.assertEqual(r["passed"], [])
+        self.assertTrue(any("연결" in x["reason"] for x in r["skipped"]), r["skipped"])
+        self.assertEqual(self.run_cli("plan")["requests"], 1)  # 다시 뽑을 것으로 남는다
+
+    def test_split_reports_an_unknown_sheet_id(self):
+        self._two()
+        r = self.run_cli("split", "--sheet", "s99", code=1)
+        self.assertTrue(any("s99" in x["sheet"] for x in r["skipped"]), r["skipped"])
+
+    def test_failed_send_keeps_the_previous_result(self):
+        self._two()
+        before = (self.wd / "out" / "a.png").read_bytes()
+        env = {**self.env, "MOODCUT_MOCK_FAIL_AFTER": "0", "MOODCUT_MOCK_FAIL_CODE": "NO_IMAGE"}
+        self.run_cli("single", "a", "--approve", "1", code=1, env=env)
+        self.assertEqual((self.wd / "out" / "a.png").read_bytes(), before)
+
+    def test_rejected_files_do_not_overwrite_each_other(self):
+        self._two()
+        self.run_cli("fail", "a")
+        self.run_cli("split", "--sheet", "s01")   # 눈 판정을 존중하므로 a는 그대로 실패
+        self.run_cli("retry")
+        self.run_cli("make", "--approve", "1")
+        self.run_cli("fail", "a")
+        self.assertEqual(len(list((self.wd / "review" / "rejected").glob("a-out-*.png"))), 2)
+
+    def test_cleanup_ignores_a_strange_thread_id(self):
+        self.ready()
+        home = self.wd / "codexhome"
+        (home / "sessions").mkdir(parents=True)
+        victim = home / "sessions" / "rollout-2026-11-28T00-00-00-someone-else.jsonl"
+        victim.write_text("x")
+        with (self.wd / "log.jsonl").open("a") as f:
+            f.write('{"ts":"t","kind":"sheet","id":"s01","status":"generated","thread_id":"[a-z]*"}\n')
+        env = {**self.env, "CODEX_HOME": str(home)}
+        r = self.run_cli("cleanup", "--yes", env=env)
+        self.assertTrue(victim.exists())
+        self.assertEqual(r["deleted"], [])
+        self.assertTrue(r["skipped_threads"])
+
+    def test_cleanup_finds_threads_of_failed_requests(self):
+        self.ready()
+        home = self.wd / "codexhome"
+        (home / "sessions").mkdir(parents=True)
+        f = home / "sessions" / "rollout-x-tfail.jsonl"; f.write_text("x")
+        with (self.wd / "log.jsonl").open("a") as fh:
+            fh.write('{"ts":"t","kind":"sheet","id":"s01","status":"failed","thread_id":"tfail"}\n')
+        r = self.run_cli("cleanup", env={**self.env, "CODEX_HOME": str(home)})
+        self.assertIn("tfail", r["threads"])
+
     def test_split_without_any_sheet(self):
         self.ready()
         r = self.run_cli("split")

@@ -49,6 +49,18 @@ class ImagingTest(unittest.TestCase):
         ImageDraw.Draw(im).rectangle((0, 0, 119, 59), fill=(10, 10, 200))  # 테두리 절반이 다른 색
         self.assertEqual(imaging.detect_bg_color(im, (0, 255, 0)), (0, 255, 0))
 
+    def test_detect_bg_color_ignores_transparent_border(self):
+        # clean_alpha를 거친 그림은 투명 픽셀 RGB가 검정이다. 그걸 배경색으로 잡으면 선이 지워진다
+        im = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
+        ImageDraw.Draw(im).ellipse((30, 30, 90, 90), fill=(220, 30, 30, 255), outline=(20, 20, 20, 255), width=6)
+        self.assertEqual(imaging.detect_bg_color(im, (0, 255, 0)), (0, 255, 0))
+
+    def test_detect_bg_color_rejects_a_colour_far_from_the_request(self):
+        # 모델이 테두리에 흰 여백을 그린 경우. 흰색을 배경으로 잡으면 캐릭터의 흰 부분이 뚫린다
+        im = Image.new("RGB", (120, 120), (255, 255, 255))
+        ImageDraw.Draw(im).ellipse((30, 30, 90, 90), fill=(0, 255, 0))
+        self.assertEqual(imaging.detect_bg_color(im, (0, 255, 0)), (0, 255, 0))
+
     def test_chroma_to_alpha_with_detected_color(self):
         im = Image.new("RGB", (120, 120), (40, 220, 60))
         ImageDraw.Draw(im).ellipse((30, 30, 90, 90), fill=(220, 30, 30))

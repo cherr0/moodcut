@@ -30,4 +30,6 @@
 python3 scripts/moodcut.py fail <작업 폴더> joy sad --note "joy는 귀가 하나, sad는 기쁨처럼 보임"
 ```
 
+`fail`로 떨어뜨린 감정은 `split`으로 다시 잘라도 되살아나지 않는다. 다시 보려면 `retry`로 새로 뽑는다.
+
 판정 결과는 사용자에게 짧게 보고한다: 통과 수, 떨어진 감정과 이유, 다시 뽑기에 드는 요청 수.

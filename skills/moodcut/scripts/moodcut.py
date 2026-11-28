@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -205,7 +206,12 @@ def _retire(wd: Path, eid: str, tag: str) -> None:
         f = wd / folder / f"{eid}.png"
         if f.exists():
             rej.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(f), str(rej / f"{eid}-{folder}-{tag}.png"))
+            dest = rej / f"{eid}-{folder}-{tag}.png"
+            n = 2
+            while dest.exists():  # 거절 보관함은 안전망이다. 덮어쓰면 증거가 사라진다
+                dest = rej / f"{eid}-{folder}-{tag}-{n}.png"
+                n += 1
+            shutil.move(str(f), str(dest))
 
 
 def _save_cell(wd: Path, cfg: dict, eid: str, img) -> None:
@@ -228,7 +234,7 @@ def run_sheets(wd: Path, cfg: dict, emotions: dict, sheets: list) -> int:
     ref_opaque = config.reference_is_opaque(ref)
     bg = None if provider.transparent else imaging.pick_bg_color(Image.open(ref))
     bg_hex = "#%02X%02X%02X" % bg if bg else None
-    report = {"sheets": [], "passed": [], "failed": {}, "warnings": {}}
+    report = {"sheets": [], "passed": [], "failed": {}, "warnings": {}, "skipped": []}
     for n, s in enumerate(sheets):
         single = s.get("single")
         if single:
@@ -244,16 +250,18 @@ def run_sheets(wd: Path, cfg: dict, emotions: dict, sheets: list) -> int:
             r = {"ok": False, "error": f"{type(e).__name__}: {e}", "code": "ERROR", "meta": {}}
         if not r["ok"]:
             if r["code"] in ("QUOTA", "AUTH"):
+                if r["meta"].get("thread_id"):  # 시트 상태는 planned 그대로 두고 id만 남긴다
+                    ledger.append(wd, "thread", r["meta"]["thread_id"], "seen", sheet=s["id"])
                 report.update(error=r["error"], code=r["code"], stopped=s["id"], remaining=len(sheets) - n)
                 return emit(report, 6)
-            ledger.append(wd, "sheet", s["id"], "failed", error=r["error"], code=r["code"])
+            ledger.append(wd, "sheet", s["id"], "failed", error=r["error"], code=r["code"], **r["meta"])
             for eid in s["emotions"]:
                 ledger.append(wd, "emotion", eid, "failed", sheet=s["id"], reasons=[r["code"]], connection=conn)
-                _retire(wd, eid, f"{s['id']}-{ledger.attempts(wd, eid)}")
                 report["failed"][eid] = [r["code"]]
             report["sheets"].append({"id": s["id"], "verdict": "error", "error": r["error"]})
             continue
-        ledger.append(wd, "sheet", s["id"], "generated", **r["meta"])
+        ledger.append(wd, "sheet", s["id"], "generated", transparent=provider.transparent,
+                      bg=list(bg) if bg else None, **r["meta"])
         for eid in s["emotions"]:
             ledger.append(wd, "emotion", eid, "generated", sheet=s["id"], connection=conn)
         cut_sheet(wd, cfg, s, out, report, transparent=provider.transparent, bg=bg)
@@ -261,12 +269,14 @@ def run_sheets(wd: Path, cfg: dict, emotions: dict, sheets: list) -> int:
 
 
 def cut_sheet(wd: Path, cfg: dict, s: dict, path: Path, report: dict,
-              transparent: bool = True, bg=None, min_px=None) -> str:
-    """받은 시트를 잘라 검수하고 통과한 칸을 저장한다. 이미지 요청을 보내지 않는다."""
-    conn = cfg["connection"]
+              transparent: bool = True, bg=None, min_px=None, respect_prior: bool = False) -> str:
+    """받은 시트를 잘라 검수하고 통과한 칸을 저장한다. 이미지 요청을 보내지 않는다.
+    respect_prior면 사람이 떨어뜨린 감정과 다른 시트의 더 새 결과를 건드리지 않는다."""
+    conn = s.get("connection") or cfg["connection"]
     img = Image.open(path)
-    if not transparent:
-        img = imaging.chroma_to_alpha(img, imaging.detect_bg_color(img, bg or (0, 255, 0)))
+    if not transparent and not imaging.has_alpha(img):
+        wanted = tuple(bg) if bg else (0, 255, 0)
+        img = imaging.chroma_to_alpha(img, imaging.detect_bg_color(img, wanted, near=None if not bg else 110))
     layout = [1] if s.get("single") else s["layout"]
     sheet_issues = checks.check_sheet(img, expected=None if s.get("single") else sum(layout))
     cells = split.split_sheet(img, layout)
@@ -275,12 +285,21 @@ def cut_sheet(wd: Path, cfg: dict, s: dict, path: Path, report: dict,
     verdict = checks.sheet_verdict(sheet_issues, cell_issues)
     ledger.append(wd, "sheet", s["id"], "split", verdict=verdict)
     report["sheets"].append({"id": s["id"], "verdict": verdict, "issues": sheet_issues})
+    prior = ledger.latest(wd, "emotion") if respect_prior else {}
     for cell, eid in zip(cells, s["emotions"]):
+        was = prior.get(eid, {})
+        if was.get("status") == "failed" and "VISUAL" in (was.get("reasons") or []):
+            report.setdefault("skipped", []).append({"emotion": eid, "reason": "사람이 떨어뜨린 감정이다"})
+            continue
+        if was.get("status") == "passed" and was.get("sheet") not in (None, s["id"]):
+            report.setdefault("skipped", []).append(
+                {"emotion": eid, "reason": f"다른 시트({was['sheet']})의 통과 결과가 더 새것이다"})
+            continue
         iss = cell_issues[cell["index"]]
         fails = [i["code"] for i in iss if i["level"] == "fail"]
         warns = [i["detail"] for i in iss if i["level"] == "warn"]
         if verdict == "whole":
-            fails = fails or [i["code"] for i in sheet_issues] or ["SHEET_FAILED"]
+            fails = fails + [i["code"] for i in sheet_issues] or ["SHEET_FAILED"]
         if fails:
             ledger.append(wd, "emotion", eid, "failed", sheet=s["id"], reasons=fails, connection=conn)
             _retire(wd, eid, f"{s['id']}-{ledger.attempts(wd, eid)}")
@@ -332,9 +351,10 @@ def sheet_info(wd: Path) -> dict:
     for r in ledger.rows(wd):
         if r.get("kind") != "sheet":
             continue
-        info = out.setdefault(r["id"], {"id": r["id"], "layout": None, "emotions": [], "single": False})
+        info = out.setdefault(r["id"], {"id": r["id"], "layout": None, "emotions": [], "single": False,
+                                        "connection": None, "transparent": None, "bg": None})
         info["status"] = r.get("status")
-        for k in ("layout", "emotions", "single"):
+        for k in ("layout", "emotions", "single", "connection", "transparent", "bg"):
             if r.get(k) is not None:
                 info[k] = r[k]
     return out
@@ -346,42 +366,64 @@ def cmd_split(wd: Path, a) -> int:
     rows = sheet_info(wd)
     want = set(a.sheet or [])
     report = {"sheets": [], "passed": [], "failed": {}, "warnings": {}, "skipped": []}
+    for sid in sorted(want - set(rows)):
+        report["skipped"].append({"sheet": sid, "reason": "기록에 없는 시트 id"})
     for sid, row in rows.items():
         if want and sid not in want:
             continue
         path = wd / "sheets" / f"{sid}.png"
-        if not path.exists() or not row.get("layout") and not row.get("single"):
+        if not path.exists() or (not row.get("layout") and not row.get("single")):
             if want:
                 report["skipped"].append({"sheet": sid, "reason": "받아 둔 시트 파일이 없다"})
             continue
-        s_ = {"id": sid, "layout": row.get("layout"), "emotions": row.get("emotions") or [],
-              "single": row.get("single", False)}
-        if any(eid not in emotions for eid in s_["emotions"]):
+        if row.get("connection") and row["connection"] != cfg["connection"]:
+            report["skipped"].append(
+                {"sheet": sid, "reason": f"다른 연결({row['connection']})로 받은 시트다"})
+            continue
+        if any(eid not in emotions for eid in row["emotions"]):
             report["skipped"].append({"sheet": sid, "reason": "감정 목록이 바뀌어 칸과 이름을 맞출 수 없다"})
             continue
-        cut_sheet(wd, cfg, s_, path, report, min_px=a.min_px)
-    missing = [s_["sheet"] for s_ in report["skipped"]]
-    return emit(report, 1 if report["failed"] or missing else 0)
+        # 기록이 없는 옛 작업 폴더는 파일을 보고 판단한다
+        transparent = row["transparent"] if row["transparent"] is not None \
+            else imaging.has_alpha(Image.open(path))
+        # 무슨 색을 시켰는지 기록에 없으면 테두리에서 읽은 색을 그대로 믿는다
+        bg = tuple(row["bg"]) if row.get("bg") else None
+        cut_sheet(wd, cfg, row, path, report, transparent=transparent, bg=bg,
+                  min_px=a.min_px, respect_prior=True)
+    sheet_skips = [x for x in report["skipped"] if "sheet" in x]
+    return emit(report, 1 if report["failed"] or sheet_skips else 0)
+
+
+VALID_THREAD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{3,}$")  # glob 문자를 막는다
 
 
 def cmd_cleanup(wd: Path, a) -> int:
     """이 작업 폴더가 만든 Codex 스레드의 세션 기록만 지운다. 기본은 목록만 보여 준다."""
     home = subscription.codex_home()
-    ids = {r["thread_id"] for r in ledger.rows(wd)
-           if r.get("kind") == "sheet" and r.get("thread_id")}
+    seen = {str(r["thread_id"]) for r in ledger.rows(wd) if r.get("thread_id")}
+    ids = sorted(t for t in seen if VALID_THREAD.match(t))
+    odd = sorted(seen - set(ids))  # glob 문자가 섞인 id로 남의 파일을 지우지 않는다
+    root = (home / "sessions").resolve()
     targets = []
-    for tid in sorted(ids):
-        targets += [p for p in (home / "sessions").rglob(f"*{tid}*") if p.is_file()]
+    for tid in ids:
+        if root.is_dir():
+            targets += [p for p in root.rglob(f"*{tid}*")
+                        if p.is_file() and root in p.resolve().parents]
         d = home / "generated_images" / tid
         if d.is_dir() and not any(d.iterdir()):
             targets.append(d)
-    size = sum(p.stat().st_size for p in targets if p.is_file())
-    out = {"threads": sorted(ids), "codex_home": str(home), "bytes": size}
+    out = {"threads": ids, "skipped_threads": odd, "codex_home": str(home),
+           "bytes": sum(p.stat().st_size for p in targets if p.is_file())}
     if not a.yes:
         return emit({**out, "deleted": [], "would_delete": [str(p) for p in targets]})
+    deleted, failed = [], []
     for p in targets:
-        p.rmdir() if p.is_dir() else p.unlink()
-    return emit({**out, "deleted": [str(p) for p in targets], "would_delete": []})
+        try:
+            p.rmdir() if p.is_dir() else p.unlink()
+            deleted.append(str(p))
+        except OSError as e:
+            failed.append({"path": str(p), "error": f"{type(e).__name__}: {e}"})
+    return emit({**out, "deleted": deleted, "failed": failed, "would_delete": []})
 
 
 def cmd_fail(wd: Path, a) -> int:

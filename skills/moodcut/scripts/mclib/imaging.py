@@ -38,15 +38,23 @@ def pick_bg_color(reference: Image.Image) -> tuple:
     return best
 
 
-def detect_bg_color(img: Image.Image, requested: tuple, band: int = 4, agree: float = 0.7) -> tuple:
+def detect_bg_color(img: Image.Image, requested: tuple, band: int = 4,
+                    agree: float = 0.7, near=110) -> tuple:
     """테두리에서 실제 배경색을 읽는다. 모델이 시킨 색을 그대로 칠하지 않는 일이 잦다.
-    테두리가 한 색으로 모이지 않으면(그림이 가장자리에 닿는 등) 시킨 색을 그대로 쓴다."""
-    a = np.array(img.convert("RGB"))
-    edge = np.concatenate([a[:band].reshape(-1, 3), a[-band:].reshape(-1, 3),
-                           a[:, :band].reshape(-1, 3), a[:, -band:].reshape(-1, 3)])
+    투명한 테두리는 보지 않는다(알파를 지운 RGB는 검정이라 선을 배경으로 잡는다).
+    테두리가 한 색으로 모이지 않거나 시킨 색과 멀면 시킨 색을 그대로 쓴다.
+    near=None이면 거리 조건을 보지 않는다. 무슨 색을 시켰는지 모를 때 쓴다."""
+    rgba = np.array(img.convert("RGBA"))
+    bands = [rgba[:band], rgba[-band:], rgba[:, :band], rgba[:, -band:]]
+    edge = np.concatenate([b.reshape(-1, 4) for b in bands])
+    edge = edge[edge[:, 3] >= 250][:, :3]
+    if len(edge) < 16:
+        return tuple(requested)
     med = np.median(edge, axis=0)
-    near = (np.abs(edge.astype(np.int16) - med).max(axis=1) <= 24).mean()
-    return tuple(int(v) for v in med) if near >= agree else tuple(requested)
+    same = (np.abs(edge.astype(np.int16) - med).max(axis=1) <= 24).mean()
+    far = float(np.sqrt(((med - np.array(requested, dtype=float)) ** 2).sum()))
+    ok = same >= agree and (near is None or far <= near)
+    return tuple(int(v) for v in med) if ok else tuple(requested)
 
 
 def reference_bytes(path, max_side: int = 1536) -> bytes:
