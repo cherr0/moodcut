@@ -47,8 +47,8 @@ def read_key(name: str, workdir: Path | None) -> str:
         for line in env.read_text(encoding="utf-8").splitlines():
             k, sep, val = line.partition("=")
             k = k.strip()
-            if k.startswith("export "):  # `export KEY=값` 도 흔한 형식이다
-                k = k[len("export "):].strip()
+            if k.split(None, 1)[:1] == ["export"]:  # `export KEY=값` 도 흔한 형식이다
+                k = k.split(None, 1)[1].strip() if " " in k or "\t" in k else ""
             if sep and k == name:
                 return val.strip().strip('"').strip("'")
     return ""

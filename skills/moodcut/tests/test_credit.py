@@ -83,7 +83,7 @@ class CreditTest(unittest.TestCase):
         Image.new("RGB", (2400, 2400), (10, 20, 30)).save(jpg)
         req = openai_credit.build_request("p", jpg, "gpt-image-1", "1024x1024", True, "sk-test")
         self.assertIn(b'filename="reference.png"', req.data)
-        i = req.data.index(b"\x89PNG\r\n\x1a\n")          # 진짜 PNG 바이트가 들어간다
+        self.assertIn(b"\x89PNG\r\n\x1a\n", req.data)      # 진짜 PNG 바이트가 들어간다
         self.assertLess(len(req.data), 2_000_000)             # 큰 참조는 줄여 보낸다
 
     def test_gemini_sends_capped_reference(self):
@@ -105,7 +105,7 @@ class CreditTest(unittest.TestCase):
         self.assertNotIn("sk-from-env-file", json.dumps(p.check()))
 
     def test_key_from_dotenv_export_form(self):
-        (self.wd / ".env").write_text('export OPENAI_API_KEY="sk-exported"\n', encoding="utf-8")
+        (self.wd / ".env").write_text('export\tOPENAI_API_KEY="sk-exported"\n', encoding="utf-8")
         self.assertEqual(base.read_key("OPENAI_API_KEY", self.wd), "sk-exported")
 
     def test_openai_success_writes_png(self):

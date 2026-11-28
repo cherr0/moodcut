@@ -24,8 +24,7 @@ SAMPLE = SKILL / "sample"
 from PIL import Image  # noqa: E402
 
 from mclib import checks, config, imaging, ledger, plan, preview, prompt, split  # noqa: E402
-from mclib.providers import get_provider
-from mclib.providers import subscription  # noqa: E402
+from mclib.providers import get_provider, subscription  # noqa: E402  # noqa: E402
 
 MAX_ATTEMPTS = 3  # 첫 생성 + 다시 뽑기 2번
 

@@ -1,6 +1,8 @@
 """배경 빼기 · 알파 정리 · 외곽선 · 닫힌 안쪽 메우기 · 배경색 고르기."""
 from __future__ import annotations
 
+import io
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -60,7 +62,6 @@ def detect_bg_color(img: Image.Image, requested: tuple, band: int = 4,
 def reference_bytes(path, max_side: int = 1536) -> bytes:
     """참조 그림을 실제 PNG 바이트로 만든다. 원본이 JPG여도 보내는 형식과 어긋나지 않고,
     너무 큰 그림은 줄여 요청 본문이 한도에 걸리지 않게 한다."""
-    import io
     with Image.open(path) as im:
         im = im.convert("RGBA")
         if max(im.size) > max_side:
