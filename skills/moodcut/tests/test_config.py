@@ -75,6 +75,11 @@ class ConfigTest(unittest.TestCase):
         v = config.validate(self._cfg(emotions=["joy", "sad"]), self.wd, PRESETS)
         self.assertTrue(v["errors"])
 
+    def test_never_must_be_a_list(self):
+        # 문자열을 주면 프롬프트에서 글자 단위로 쪼개진다
+        self.assertTrue(config.validate(self._cfg(never="hat"), self.wd, PRESETS)["errors"])
+        self.assertEqual(config.validate(self._cfg(never=["hat"]), self.wd, PRESETS)["errors"], [])
+
     def test_unknown_preset_is_error(self):
         self.assertTrue(config.validate(self._cfg(emotions="nope-5"), self.wd, PRESETS)["errors"])
 

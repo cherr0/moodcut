@@ -121,8 +121,9 @@ def validate(cfg: dict, workdir: Path, presets_dir: Path) -> dict:
                     warnings.append("REF_OPAQUE: 참조 그림에 투명 배경이 없다. 프롬프트에 캐릭터만 그리라는 줄을 덧붙인다")
             except OSError as e:
                 errors.append(f"reference: 그림으로 열 수 없다 ({type(e).__name__})")
-    if cfg.get("features") is not None and not isinstance(cfg.get("features"), list):
-        errors.append("features: 문장 목록이어야 한다")
+    for key in ("features", "never"):
+        if cfg.get(key) is not None and not isinstance(cfg.get(key), list):
+            errors.append(f"{key}: 문장 목록이어야 한다. 한 개뿐이어도 대괄호로 감싼다")
     src = cfg.get("emotions")
     if isinstance(src, list) and any(not isinstance(it, dict) for it in src):
         errors.append("emotions: 항목마다 id · name을 가진 객체여야 한다")

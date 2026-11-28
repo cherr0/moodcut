@@ -336,7 +336,9 @@ def cmd_preview(wd: Path, a) -> int:
 def cmd_status(wd: Path, a) -> int:
     em = {k: v["status"] for k, v in ledger.latest(wd, "emotion").items()}
     sh = {k: v["status"] for k, v in ledger.latest(wd, "sheet").items()}
-    used = sum(1 for r in ledger.rows(wd) if r.get("kind") == "sheet" and r.get("status") == "generated")
+    # 실패한 요청도 한도 · 요금을 쓴다. 보낸 것은 모두 센다
+    used = sum(1 for r in ledger.rows(wd)
+               if r.get("kind") == "sheet" and r.get("status") in ("generated", "failed"))
     return emit({"emotions": em, "sheets": sh, "requests_used": used})
 
 

@@ -81,6 +81,17 @@ class RepoRulesTest(unittest.TestCase):
             self.assertTrue((REPO / rel).exists(), rel)
         self.assertIn("MIT", (REPO / "LICENSE").read_text(encoding="utf-8"))
 
+    def test_install_survives_closed_stdin(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "HOME": home}
+            subprocess.run(["bash", str(REPO / "install.sh"), "--claude", "--yes"],
+                           capture_output=True, text=True, env=env, timeout=60, check=True)
+            # 이미 설치된 상태에서 stdin이 닫힌 채 다시 실행해도 멈추지 않는다
+            p = subprocess.run(["bash", str(REPO / "install.sh"), "--claude"], capture_output=True, text=True,
+                               env=env, timeout=60, stdin=subprocess.DEVNULL)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertTrue((Path(home) / ".claude/skills/moodcut/SKILL.md").exists())
+
     def test_install_into_temp_home(self):
         with tempfile.TemporaryDirectory() as home:
             p = subprocess.run(["bash", str(REPO / "install.sh"), "--yes"], capture_output=True, text=True,

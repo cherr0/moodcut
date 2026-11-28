@@ -17,6 +17,7 @@
 | `fill_enclosed` | 선으로 닫힌 반투명 안쪽(유리, 헬멧 등)을 흰색으로 메우기 | `false` |
 | `credit.openai_model` | OpenAI 모델 | `"gpt-image-1"` |
 | `credit.gemini_model` | Gemini 모델 | 없음 |
+| `timeout` | 요청 한 건을 기다리는 초. 큰 격자가 자주 시간 초과로 끝나면 올린다 | 구독 600, 크레딧 300 |
 
 ## 참조 그림
 

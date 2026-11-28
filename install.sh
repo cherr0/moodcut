@@ -24,7 +24,9 @@ targets=()
 for dest in "${targets[@]}"; do
   if [ -e "$dest" ] || [ -L "$dest" ]; then
     if [ "$YES" = 0 ]; then
-      read -r -p "$dest 가 이미 있습니다. 덮어쓸까요? [y/N] " ans
+      # stdin이 닫혀 있으면(파이프, CI) read가 실패한다. set -e로 멈추지 않고 건너뛴다
+      ans=""
+      read -r -p "$dest 가 이미 있습니다. 덮어쓸까요? [y/N] " ans || ans=""
       case "$ans" in y|Y) ;; *) echo "건너뜀: $dest"; continue ;; esac
     fi
     rm -rf "$dest"

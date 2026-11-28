@@ -89,6 +89,10 @@ class CreditTest(unittest.TestCase):
         self.assertTrue(p.check()["ok"])
         self.assertNotIn("sk-from-env-file", json.dumps(p.check()))
 
+    def test_key_from_dotenv_export_form(self):
+        (self.wd / ".env").write_text('export OPENAI_API_KEY="sk-exported"\n', encoding="utf-8")
+        self.assertEqual(base.read_key("OPENAI_API_KEY", self.wd), "sk-exported")
+
     def test_openai_success_writes_png(self):
         os.environ["OPENAI_API_KEY"] = "sk-test"
         body = json.dumps({"data": [{"b64_json": base64.b64encode(png_bytes()).decode()}]}).encode()

@@ -34,7 +34,9 @@ class MockProvider(Provider):
     def generate(self, prompt, refs, out, layout):
         limit = os.environ.get("MOODCUT_MOCK_FAIL_AFTER")
         if limit is not None and self.done >= int(limit):
-            return result(False, "mock: usage limit (시험용)", "QUOTA")
+            code = os.environ.get("MOODCUT_MOCK_FAIL_CODE", "QUOTA")
+            self.done += 1  # 보낸 것은 실패해도 센다
+            return result(False, f"mock: {code} (시험용)", code)
         ref = Image.open(refs[0]).convert("RGBA")
         bbox = ref.getchannel("A").getbbox()
         ref = ref.crop(bbox) if bbox else ref

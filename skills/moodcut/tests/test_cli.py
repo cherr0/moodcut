@@ -123,6 +123,26 @@ class CliTest(unittest.TestCase):
         r = self.run_cli("set", "credit.gemini_model", '"m"', code=5)
         self.assertIn("error", r)
 
+    def _two_emotions(self):
+        self.ready(("emotions", '[{"id": "a", "name": "a", "face": "f", "pose": "p"}, '
+                                '{"id": "b", "name": "b", "face": "f", "pose": "p"}]'),
+                   ("grid", '"2x2"'))
+        self.run_cli("plan")
+
+    def test_requests_used_counts_a_sent_request_that_failed(self):
+        # 보냈는데 그림이 안 온 경우. 한도 · 요금은 이미 썼다
+        self._two_emotions()
+        env = {**self.env, "MOODCUT_MOCK_FAIL_AFTER": "0", "MOODCUT_MOCK_FAIL_CODE": "NO_IMAGE"}
+        self.run_cli("make", "--approve", "1", code=1, env=env)
+        self.assertEqual(self.run_cli("status")["requests_used"], 1)
+
+    def test_quota_stop_is_not_counted_as_used(self):
+        # 429는 처리되지 않은 요청이다. 사용량에 넣으면 많게 보인다
+        self._two_emotions()
+        env = {**self.env, "MOODCUT_MOCK_FAIL_AFTER": "0"}
+        self.run_cli("make", "--approve", "1", code=6, env=env)
+        self.assertEqual(self.run_cli("status")["requests_used"], 0)
+
     def test_missing_setup_exit_2(self):
         self.run_cli("setup", "--sample")
         r = self.run_cli("plan", code=2)
