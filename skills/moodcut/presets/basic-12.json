@@ -1,0 +1,27 @@
+{
+  "name": "basic-12",
+  "extends": "basic-9",
+  "emotions": [
+    {
+      "id": "thankful",
+      "name": "고마움",
+      "face": "soft curved eyes, gentle smile",
+      "pose": "small bow with both hands together in front",
+      "framing": "upper body in a three-quarter view, cut off at the waist by a straight horizontal line"
+    },
+    {
+      "id": "sorry",
+      "name": "미안함",
+      "face": "apologetic eyes, small wobbly mouth",
+      "pose": "head bowed, hands pressed together",
+      "framing": "side view in profile with the head bowed, seen from slightly above"
+    },
+    {
+      "id": "sleepy",
+      "name": "졸림",
+      "face": "eyes closed, mouth slightly open, a small sleep bubble near the face",
+      "pose": "body leaning to one side, rubbing one eye",
+      "framing": "full body seen from directly above, slumped or lying down"
+    }
+  ]
+}

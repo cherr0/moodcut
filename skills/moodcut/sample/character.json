@@ -1,0 +1,19 @@
+{
+  "name": "Pip",
+  "reference": "test-character.png",
+  "features": [
+    "teardrop-shaped body with the point at the top, warm yellow, about as wide as it is tall",
+    "one small green leaf growing from the tip of the head",
+    "two small round dark dot eyes and a short curved smile",
+    "short stubby rounded arms and legs in the same yellow",
+    "thick dark brown outline around every shape"
+  ],
+  "never": ["clothes", "hair", "eyebrows"],
+  "connection": null,
+  "style": "Keep the exact drawing style of the reference image: flat colors, thick dark brown outline, no texture, no shading.",
+  "emotions": "basic-9",
+  "grid": "3x3",
+  "outline": false,
+  "fill_enclosed": false,
+  "credit": {"openai_model": "gpt-image-1", "gemini_model": null}
+}

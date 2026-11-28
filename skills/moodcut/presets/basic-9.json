@@ -1,0 +1,68 @@
+{
+  "name": "basic-9",
+  "emotions": [
+    {
+      "id": "calm",
+      "name": "평온",
+      "face": "relaxed eyes, small closed-mouth smile",
+      "pose": "standing at ease, arms relaxed at the sides",
+      "framing": "full body, straight-on front view, the whole character visible"
+    },
+    {
+      "id": "joy",
+      "name": "기쁨",
+      "face": "eyes curved upward, wide open smile",
+      "pose": "both arms raised high in a small hop",
+      "framing": "full body seen from a low angle, so the character looks taller"
+    },
+    {
+      "id": "sad",
+      "name": "슬픔",
+      "face": "drooping eyes with one tear, mouth turned down",
+      "pose": "shoulders slumped, head tilted down",
+      "framing": "bust shot: head and shoulders only, the body cut off at the chest by a straight horizontal line"
+    },
+    {
+      "id": "angry",
+      "name": "화남",
+      "face": "eye shapes slanted inward, mouth a tight jagged line",
+      "pose": "fists clenched at the sides, leaning forward",
+      "framing": "full body in a three-quarter front view, turned toward one side"
+    },
+    {
+      "id": "surprised",
+      "name": "놀람",
+      "face": "eyes wide open, mouth a small round O",
+      "pose": "leaning back with both hands up near the face",
+      "framing": "close shot of the head and upper body, cut off at the waist by a straight horizontal line"
+    },
+    {
+      "id": "flustered",
+      "name": "당황",
+      "face": "eyes darting to one side, wavy mouth, one sweat drop",
+      "pose": "both hands raised in front of the chest, waving",
+      "framing": "side view: the body facing one side in profile, one eye and the mouth near the edge of the face"
+    },
+    {
+      "id": "thinking",
+      "name": "생각 중",
+      "face": "eyes looking up to one side, mouth a short flat line",
+      "pose": "one hand under the chin, head tilted",
+      "framing": "three-quarter view from one side, the body turned away and the head tilted up, one eye and the mouth near the edge of the face"
+    },
+    {
+      "id": "tired",
+      "name": "지침",
+      "face": "half-closed eyes, small open mouth letting out a sigh",
+      "pose": "body slouched forward, arms hanging loose",
+      "framing": "full body seen from a high angle looking down, small in the drawing"
+    },
+    {
+      "id": "proud",
+      "name": "뿌듯",
+      "face": "eyes closed in a content curve, confident smile",
+      "pose": "chest out, hands on hips",
+      "framing": "full body seen from a low angle, close to the viewer"
+    }
+  ]
+}
