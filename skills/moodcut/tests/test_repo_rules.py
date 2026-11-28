@@ -33,7 +33,10 @@ class SampleTest(unittest.TestCase):
         self.assertEqual(split.figure_count(a), 1)
 
 
-BANNED = []  # 낱말 목록은 개인 정보라 레포 밖에 둔다
+# 레포에 들어가면 안 되는 낱말 목록. 목록 자체가 개인 정보라 레포 밖에 둔다.
+# tests/.local-banned.txt 에 한 줄에 하나씩 적으면 이 검사가 돈다. 없으면 건너뛴다.
+BANNED_FILE = Path(__file__).resolve().parent / ".local-banned.txt"
+
 SKIP_DIRS = {".git", ".venv", ".superpowers", "__pycache__"}
 
 
@@ -49,9 +52,13 @@ def text_files():
 
 class RepoRulesTest(unittest.TestCase):
     def test_no_banned_words(self):
-        if not BANNED:
-            self.skipTest("낱말 목록은 레포 밖에 둔다")
-        pat = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, BANNED)) + r")(?![\w])", re.IGNORECASE)
+        if not BANNED_FILE.exists():
+            self.skipTest(f"{BANNED_FILE.name}이 없다(선택 검사)")
+        words = [w.strip() for w in BANNED_FILE.read_text(encoding="utf-8").splitlines()
+                 if w.strip() and not w.startswith("#")]
+        if not words:
+            self.skipTest("낱말 목록이 비었다")
+        pat = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, words)) + r")(?![\w])", re.IGNORECASE)
         hits = []
         for p in text_files():
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
